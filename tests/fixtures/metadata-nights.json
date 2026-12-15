@@ -1,0 +1,152 @@
+{
+ "3e341bc1-16e2-43e3-adf5-d7a8c2059b0d": {
+  "artist": {
+   "artist_credit_id": 796562,
+   "artists": [
+    {
+     "area": "United States",
+     "artist_mbid": "e520459c-dff4-491d-a6e4-c97be35e0044",
+     "begin_year": 1987,
+     "gender": "Male",
+     "join_phrase": "",
+     "name": "Frank Ocean",
+     "type": "Person"
+    }
+   ],
+   "name": "Frank Ocean"
+  },
+  "recording": {
+   "first_release_date": "2016-08-20",
+   "isrcs": [
+    "QZ5C81600009"
+   ],
+   "length": 307000,
+   "name": "Nights",
+   "rels": [],
+   "url_rels": []
+  },
+  "release": {
+   "album_artist_name": "Frank Ocean",
+   "caa_id": 32623366008,
+   "caa_release_mbid": "8294645a-f996-44b6-9060-7f189b9f59f3",
+   "mbid": "08f54f68-7c89-4e22-8a0f-ac2b06e48568",
+   "name": "Blond",
+   "release_group_mbid": "0da340a0-6ad7-4fc2-a272-6f94393a7831",
+   "year": 2016
+  },
+  "tag": {
+   "artist": [
+    {
+     "artist_mbid": "e520459c-dff4-491d-a6e4-c97be35e0044",
+     "count": 1,
+     "tag": "queer"
+    },
+    {
+     "artist_mbid": "e520459c-dff4-491d-a6e4-c97be35e0044",
+     "count": 2,
+     "genre_mbid": "4e03fb35-d571-4111-824d-88c9f8a3d0c9",
+     "tag": "alternative r&b"
+    },
+    {
+     "artist_mbid": "e520459c-dff4-491d-a6e4-c97be35e0044",
+     "count": 3,
+     "genre_mbid": "31be54b2-4d0c-42df-aa44-c496c7b4c3c3",
+     "tag": "r&b"
+    },
+    {
+     "artist_mbid": "e520459c-dff4-491d-a6e4-c97be35e0044",
+     "count": 3,
+     "genre_mbid": "911c7bbb-172d-4df8-9478-dbff4296e791",
+     "tag": "pop"
+    },
+    {
+     "artist_mbid": "e520459c-dff4-491d-a6e4-c97be35e0044",
+     "count": 1,
+     "genre_mbid": "52faa157-6bad-4d86-a0ab-d4dec7d2513c",
+     "tag": "hip hop"
+    },
+    {
+     "artist_mbid": "e520459c-dff4-491d-a6e4-c97be35e0044",
+     "count": 4,
+     "genre_mbid": "4bb4043a-0ee5-4b84-93fa-6ba4567a6ba0",
+     "tag": "contemporary r&b"
+    },
+    {
+     "artist_mbid": "e520459c-dff4-491d-a6e4-c97be35e0044",
+     "count": 1,
+     "genre_mbid": "1b5e7b16-336b-473e-a364-5120413a9827",
+     "tag": "soul"
+    },
+    {
+     "artist_mbid": "e520459c-dff4-491d-a6e4-c97be35e0044",
+     "count": 1,
+     "genre_mbid": "286f9168-9c46-4e41-94a1-1aa4aeb93b8c",
+     "tag": "neo soul"
+    },
+    {
+     "artist_mbid": "e520459c-dff4-491d-a6e4-c97be35e0044",
+     "count": 2,
+     "tag": "rnb"
+    }
+   ],
+   "recording": [
+    {
+     "count": 2,
+     "genre_mbid": "911c7bbb-172d-4df8-9478-dbff4296e791",
+     "tag": "pop"
+    },
+    {
+     "count": 1,
+     "genre_mbid": "52faa157-6bad-4d86-a0ab-d4dec7d2513c",
+     "tag": "hip hop"
+    },
+    {
+     "count": 1,
+     "genre_mbid": "4e03fb35-d571-4111-824d-88c9f8a3d0c9",
+     "tag": "alternative r&b"
+    },
+    {
+     "count": 2,
+     "genre_mbid": "4bb4043a-0ee5-4b84-93fa-6ba4567a6ba0",
+     "tag": "contemporary r&b"
+    },
+    {
+     "count": 1,
+     "genre_mbid": "1b5e7b16-336b-473e-a364-5120413a9827",
+     "tag": "soul"
+    },
+    {
+     "count": 1,
+     "genre_mbid": "31be54b2-4d0c-42df-aa44-c496c7b4c3c3",
+     "tag": "r&b"
+    }
+   ],
+   "release_group": [
+    {
+     "count": 2,
+     "tag": "neo-soul"
+    },
+    {
+     "count": 3,
+     "genre_mbid": "286f9168-9c46-4e41-94a1-1aa4aeb93b8c",
+     "tag": "neo soul"
+    },
+    {
+     "count": 1,
+     "genre_mbid": "4bb4043a-0ee5-4b84-93fa-6ba4567a6ba0",
+     "tag": "contemporary r&b"
+    },
+    {
+     "count": 2,
+     "genre_mbid": "930ef127-3653-4677-9b95-ecc90c7c1a14",
+     "tag": "art pop"
+    },
+    {
+     "count": 2,
+     "genre_mbid": "4e03fb35-d571-4111-824d-88c9f8a3d0c9",
+     "tag": "alternative r&b"
+    }
+   ]
+  }
+ }
+}
