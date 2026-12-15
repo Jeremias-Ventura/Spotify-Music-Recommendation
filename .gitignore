@@ -1,2 +1,18 @@
-.env 
+# secrets
+.env*
+!.env.example
+
+# dependencies and build output
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# old drafts, kept locally
 ignore/
+
+.DS_Store
+
+# local tool settings
+.claude/
+.superpowers/
