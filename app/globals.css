@@ -1,0 +1,20 @@
+/* Plain styles for the template page. Replace freely. */
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 720px; padding: 24px 16px 80px; font: 16px/1.5 system-ui, sans-serif; }
+header, .row, .song { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+header { justify-content: space-between; }
+h1 { font-size: 22px; }
+h2 { font-size: 18px; margin-top: 32px; }
+button, input { font: inherit; padding: 8px 12px; }
+input { flex: 1; min-width: 200px; }
+button[aria-pressed="true"] { outline: 2px solid currentColor; font-weight: 600; }
+fieldset { border: 1px solid #8886; margin: 12px 0; display: flex; flex-wrap: wrap; gap: 8px; }
+ul { list-style: none; padding: 0; }
+.song { padding: 10px 0; border-bottom: 1px solid #8884; }
+.song > div { flex: 1; min-width: 180px; }
+.song img { width: 48px; height: 48px; }
+.song p { margin: 0; }
+.muted { opacity: 0.7; font-size: 14px; }
+.removed { opacity: 0.45; }
+.note { border-left: 3px solid currentColor; padding: 4px 12px; }
