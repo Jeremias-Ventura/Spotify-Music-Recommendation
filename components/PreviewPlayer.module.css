@@ -1,0 +1,21 @@
+.button { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: rgb(255 255 255 / .12); transition: background-color .2s; }
+.button:hover { background: rgb(255 255 255 / .22); }
+.loading svg { animation: wait .7s ease-in-out infinite alternate; }
+@keyframes wait { to { opacity: .3; } }
+
+.player { position: fixed; z-index: 3; right: 24px; bottom: 24px; width: 380px; max-width: calc(100vw - 24px); }
+.player[hidden], .host[hidden] { display: none; }
+.close { display: block; margin: 0 0 8px auto; padding: 5px 12px; border-radius: 100px; background: rgb(24 26 29 / .92); font-size: 12px; font-weight: 600; }
+.close:hover { background: rgb(60 63 67 / .96); }
+.host { min-height: 152px; border-radius: 12px; background: rgb(24 26 29 / .92); }
+/* Matches the player's own colour scheme, or browsers paint white behind its rounded corners. */
+.host iframe { display: block; color-scheme: light; border-radius: 12px; }
+.failed { padding: 16px; border-radius: 12px; background: rgb(24 26 29 / .96); font-size: 14px; }
+
+@media (max-width: 560px) {
+  .player { right: 12px; bottom: 12px; width: auto; left: 12px; max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .button { transition: none; }
+  .loading svg { animation: none; opacity: .5; }
+}
