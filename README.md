@@ -1,158 +1,165 @@
-# Song discovery
+# Discoverify
 
-Spotify is good at guessing what you might play next. This project is for when you know what you want more of.
+Pick a song, say what you like about it, and get more songs like that. Keep the ones you want and save them to Spotify as a playlist.
 
-Pick a song or an album and get others like it straight away, each with a reason. Then refine: choose a different sound, an era, or how well known the results should be. Keep the songs you like and save them to a private Spotify playlist, or add albums you like to your library one at a time.
+> [!NOTE]
+> **This is a rough draft and a work in progress.** The whole flow works, but the matching is an early version. The weights are hand-picked, nobody has measured how good the results are yet, and some lists are better than others. See [what's rough](#whats-rough-and-whats-next).
 
-<!-- Add a demo GIF here: ![Finding songs like "Show Me How"](docs/demo.gif) -->
+![Results for "B.I.L.L." by rusowsky: filters on the left, ten matches on the right, two of them added, and the song playing in the corner](docs/screenshots/bill.jpg)
 
 ## How it works
 
-Spotify [closed its own recommendation endpoints](https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api) to new apps in 2024. So Spotify is only used for what it still offers: searching, song and album details, genres, and saving. The recommendations come from open music data.
-
-### The flow
+There is no machine learning in this code. It gathers candidates from five music services, scores them with a hand-written formula, and reranks them as you change filters.
 
 ```mermaid
 flowchart LR
-    A["Pick a song<br/>or an album"] --> B["Matches appear,<br/>each with a reason"]
-    B --> C{"Want something<br/>different?"}
-    C -- "Change sound, era<br/>or how known" --> B
-    C -- "Happy with it" --> D["Songs: save the ones you keep<br/>as a private playlist"]
-    C -- "Happy with it" --> E["Albums: add each one<br/>to your library"]
+    Pick(["Your song"]) --> Facts["1. Identify<br/>tags, audio features, lyrics"]
+    Facts --> Pool["2. Gather a pool<br/>about 100 songs"]
+    Pool --> Fit["3. Score the fit"]
+    Facts --> Filters["4. Build filters"]
+    Pool --> Filters
+    Fit --> Rank["5. Rank<br/>half fit, half filters"]
+    Filters --> Rank
+    Rank --> Ten(["Top 10"])
 ```
 
-You get results straight away, using the sound the app suggests. Refining is optional, and anything you removed stays removed when the list updates.
+| Service | What it provides |
+|---|---|
+| [Spotify](https://developer.spotify.com) | Search, covers, artist genres, previews, playlists |
+| [MusicBrainz](https://musicbrainz.org) | Recording identity, community tags, where an artist is from |
+| [ListenBrainz](https://listenbrainz.org) | Songs and artists played in the same listening sessions, listener counts |
+| [ReccoBeats](https://reccobeats.com) | Audio features: energy, valence (how positive it sounds), acousticness, danceability, instrumentalness, speechiness, tempo |
+| [LRCLIB](https://lrclib.net) | Lyrics, read only to detect the language and whether anyone sings, then dropped |
 
-### Where each piece of data comes from
+### 1. Identify the song
 
-```mermaid
-flowchart TB
-    subgraph Spotify
-        S1["Search"]
-        S2["Covers, links, years,<br/>popularity"]
-        S3["Artist genres"]
-        S4["Playlists and library"]
-    end
-    subgraph MusicBrainz
-        M1["Who made the song,<br/>and its tags"]
-    end
-    subgraph ListenBrainz
-        L1["Songs played by<br/>the same listeners"]
-        L2["Similar artists"]
-    end
-    App(("Song<br/>discovery"))
-    Spotify <--> App
-    MusicBrainz --> App
-    ListenBrainz --> App
+Every service has its own IDs, so the song is looked up by its recording code (ISRC), then by exact title and artist. A match is rejected if the length is more than 4 seconds off or the ISRC disagrees. If the recording can't be found, the search starts from the artist instead. If that fails too, the app says it doesn't know enough rather than guessing.
+
+### 2. Gather the pool
+
+| Source | Limit |
+|---|---|
+| Songs from the same listening sessions | 50 songs |
+| Artists they have recorded with | 5 artists |
+| Similar artists | up to 30 artists, counting the ones above |
+| The artist's own songs | 25 songs |
+| General ReccoBeats suggestions | only when there are fewer than 10 songs |
+
+Related artists add up to 6 songs each. Similar artists are compared by audience size, and one with 100 times more or fewer listeners is left out. Otherwise the biggest stars would turn up next to everyone. Duplicates are removed, along with these artists' remixes and live versions.
+
+### 3. Score the fit
+
+Fit says how well a song goes with yours before any filters, from 0 to 1:
+
+```
+fit = 0.35 × closeness + 0.25 × language + 0.20 × style + 0.20 × sound
 ```
 
-Spotify and MusicBrainz describe the same song in different ways, so the first job is to match them. The app uses the song's recording code when there is one, or the exact title and artist. If there's no confident match, it says so instead of guessing.
+- **Closeness** depends on how the song was found. Shared listeners give 0.6 to 1, collaborators 0.2 to 1 and similar artists 0 to 0.9. The same artist is fixed at 0.5, because this is for finding new ones.
+- **Language** is detected by counting common small words in the lyrics. Reading every song would be too slow, so it reads one song from each of the 18 closest artists, then checks the 14 most likely results. The rest are inferred from the artist.
+- **Style** is the cosine similarity between genre lists, with rare genres weighted higher, the same idea as TF-IDF in text search. Sharing "hyperpop" says far more than sharing "pop".
+- **Sound** is the root mean square difference between audio features. Half and double tempo count as equal, since tempo detection often mixes them up.
 
-### Finding candidates
+Unknown values count as 0.4: worse than a good match, better than a bad one.
+
+### 4. Build the filters
+
+The song's own traits come first. Then come genres, vibes and sounds shared by at least two related artists or songs, so there is always somewhere to explore. Each filter gets a percentage for how well it describes your song:
+
+- **Energy and vibe** fall off with distance on a bell curve. Moods sit on a map of valence and energy, so "Tense" is low valence with high energy.
+- **Sound** mostly shows the measurement itself.
+- **Genre** can't be measured, so its number is confidence in the sources: tags on the song count most, then its album, then the artist, plus how many close artists play it.
+
+### 5. Rank
+
+```
+total = 0.5 × matched filters + 0.5 × fit
+```
+
+A matching genre counts double, and the energy level next to the one you chose counts for half. Two choices in the same category mean "either", and choices in different categories add up. Each artist gets at most two places. Every result lists the reasons it's there.
+
+### Keeping it fast and steady
+
+- **One pool, many rankings.** The pool is cached for ten minutes, so changing a filter only reranks it and needs no new requests to the music services.
+- **Shared requests.** Identical lookups in progress are combined, and requests to MusicBrainz are spaced out to respect its limit of one per second.
+- **Partial answers.** Optional lookups have time limits. If a service is slow or down, you get what the others found, and the app says some matches may be missing.
+- **Late answers are ignored.** Only the newest search, song or filter change can update the screen.
+
+### What's rough, and what's next
+
+- **Quality isn't measured.** The weights were set by hand and checked on a handful of songs. Next is a rated test set, scored by how many of the top 10 are good.
+- **The pool changes between visits.** ListenBrainz picks songs at random, so the same song can give a different list later. Combining several draws would steady it.
+- **Filters are yes or no.** A danceability of 0.69 isn't "Danceable" and 0.70 is. The percentages are smooth, but the ranking doesn't use them yet.
+- **Lesser-known music has less data.** Missing tags mean leaning on the artist, so different songs by one artist can get similar lists.
+- **The first load is slow**, usually 5 to 15 seconds and sometimes 30.
+
+## The design
+
+The idea behind the interface is that **the page should feel like the song you picked**. Every background is worked out live from the album cover, and none are set by hand.
+
+<table>
+  <tr>
+    <th width="33%">Neverita</th>
+    <th width="33%">Blu Billy</th>
+    <th width="33%">Self Love</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/neverita.jpg" alt="The Neverita page, red fading to purple"></td>
+    <td><img src="docs/screenshots/blu-billy.jpg" alt="The Blu Billy page, dark green fading to teal"></td>
+    <td><img src="docs/screenshots/self-love.jpg" alt="The Self Love page, amber fading to teal"></td>
+  </tr>
+</table>
 
 ```mermaid
 flowchart LR
-    Song(["Your song"]) --> P1["Played by the<br/>same listeners"]
-    Song --> P2["Artists it was<br/>recorded with"]
-    Song --> P3["Similar artists"]
-    Song --> P4["More by the<br/>same artist"]
-    P1 & P2 & P3 & P4 --> Pool[("Candidates")]
-    Pool --> Rank["Rank"] --> List["20 songs"]
+    Cover["Album cover"] --> Small["Shrink to<br/>48 × 48"]
+    Small --> Hues["Group pixels<br/>by hue"]
+    Hues --> Roles["Choose base, primary,<br/>secondary and accent"]
+    Roles --> Check["Dim until white<br/>text is readable"]
+    Check --> Glow["Four drifting glows"]
 ```
 
-The first source is the best one: songs that the same people listen to. Well-known songs have plenty of these. Lesser-known songs often don't, so the other sources fill the gap:
+1. **Shrink.** The cover is halved step by step, so every pixel is blended in. Shrinking in one go skips most of them and muddies the colors.
+2. **Group by hue.** Colors are compared in [OKLab](https://bottosson.github.io/posts/oklab/), where equal distances look equally different to the eye. Each pixel also counts a little towards nearby hues, so a few odd ones can't change the result.
+3. **Give each color a job.** The strongest becomes the *primary* glow, the coolest of the rest the *secondary*, and the warmest the *accent*. If a cover has only one color, the others are shades near it.
+4. **Keep it readable.** The main glows are darkened until white text on a selected filter reaches 4.5:1 contrast, the WCAG AA level.
+5. **Bring it to life.** The glows sit where they do in the Figma file, drift slowly under a layer of grain, and fade into the next song's colors. They hold still if your device asks for less motion.
 
-- **Recorded with:** artists who appear on the same songs, which works well for scenes where everyone features on everyone's tracks.
-- **Similar artists:** artists of a similar size come first, so big stars don't crowd out smaller ones.
-- **Same artist:** up to 4 of every 20 places, so the list isn't all one artist.
+Black and white covers stay grey, and dull covers get a boost. Tests compare six covers with their palettes in the Figma file.
 
-### Suggesting a sound
+A few smaller touches: your song plays while its matches load, each song keeps its own playlist draft, and the home screen is lit by its four covers.
 
-Spotify no longer describes how a song sounds, so the app works it out from three places and scores what they agree on:
-
-```mermaid
-flowchart LR
-    G["Genres Spotify lists<br/>for the artist"] --> Score["Score what<br/>they agree on"]
-    T["The song's<br/>MusicBrainz tags"] --> Score
-    N["What the closest<br/>similar artists play"] --> Score
-    Score --> Out["Up to 2 suggested sounds,<br/>and up to 8 to choose from"]
-```
-
-For example, Ivan Cornejo's "Está Dañada" gets **corridos tumbados** and **corrido**, and Café Tacvba's "Eres" gets **latin rock** and **rock en español**. Each sound you can choose names two artists who play it, so it's easier to judge.
-
-Broad words like "pop" or "latin" count for less than specific ones. A sound is only suggested when the song or its artist has it listed. Otherwise the app says it isn't sure, and you still get results from similar listeners and artists.
-
-### Strong and close matches
-
-```mermaid
-flowchart TD
-    C["A candidate"] --> Q1{"Shares at least one<br/>of your sounds?"}
-    Q1 -- No --> Close["Close match"]
-    Q1 -- Yes --> Q2{"Fits the era and<br/>how known you chose?"}
-    Q2 -- No --> Close
-    Q2 -- Yes --> Strong["Strong match"]
-```
-
-Filters reorder the list, but never empty it. Strong matches come first, and each song says why it's there, for example "Played by the same listeners" or "Has recorded with this artist".
-
-### Albums
-
-```mermaid
-flowchart LR
-    Album(["Your album"]) --> Songs["All of its songs"]
-    Songs --> Similar["Songs like<br/>each of them"]
-    Similar --> Group["Grouped by the<br/>album they're on"]
-    Group --> Filter["Only full albums and EPs<br/>One per artist"]
-    Filter --> Twelve["Up to 12 albums"]
-```
-
-All of an album's songs are matched at once, so an album that connects to many of them ranks higher. Singles, compilations, live and remix albums and soundtracks are left out. Up to 2 of the 12 places go to the original artist. Each album has an **Add** button that adds it to your Spotify library straight away.
+![The home screen, with four songs to start from and a search bar](docs/screenshots/home.jpg)
 
 ## Run it yourself
 
-You need [Node.js](https://nodejs.org) 22.13 or newer and a Spotify Premium account. Spotify requires Premium for the owner of an app.
+You need [Node.js](https://nodejs.org) 22.13 or newer.
 
-1. Create an app in the [Spotify dashboard](https://developer.spotify.com/dashboard) and choose **Web API**. Add this exact Redirect URI:
-
-   ```
-   http://127.0.0.1:4000/api/auth/callback
-   ```
-
-2. Install the project and create your settings file:
-
-   ```bash
-   npm install
-   cp .env.example .env
-   ```
-
-3. Fill in `.env` with your app's Client ID and Client Secret. For `SESSION_SECRET`, use the output of:
-
-   ```bash
-   openssl rand -hex 32
-   ```
-
-4. Start it, then open <http://127.0.0.1:4000>. Use that address rather than `localhost`, which Spotify doesn't accept.
-
-   ```bash
-   npm run dev
-   ```
-
-You can search and discover without signing in. Signing in is only needed to save. The app asks to make private playlists and to save albums to your library. If you signed in before albums could be added, the app asks you to sign in again the first time you add one.
-
-### Good to know
-
-- Your Spotify app works for you and up to five people you add under **User Management** in the dashboard.
-- Lesser-known songs often rely on related artists, so their matches are **close** rather than **strong**. Two songs by the same artist can get much the same list. When an artist has no data at all, you get their other songs on Spotify.
-- The similar-songs data comes from an experimental ListenBrainz service, so it could change. Spotify also plans to drop its artist genres. The app works without them, but would suggest sounds for fewer songs.
-- The first search for a song usually takes 4 to 10 seconds, and longer when MusicBrainz is busy. Albums usually take about 5. Refining takes about a second or less.
-- Lists for lesser-known music change a little from one day to the next, because ListenBrainz picks some of the songs at random.
-
-## Tests
+**Without a Spotify account**, using made-up songs. Search anything and pick "Good match":
 
 ```bash
-npm test
+npm install
+USE_SAMPLE_DATA=true npm run dev
 ```
 
-## Credits
+**With real music**, you also need Spotify Premium, which Spotify requires of an app's owner:
 
-Song details and playlists: [Spotify](https://developer.spotify.com). Music data: [ListenBrainz](https://listenbrainz.org) and [MusicBrainz](https://musicbrainz.org), from the MetaBrainz Foundation. This project is not affiliated with any of them.
+1. Create an app in the [Spotify dashboard](https://developer.spotify.com/dashboard), choose **Web API**, and add this Redirect URI: `http://127.0.0.1:4000/api/auth/callback`
+2. Run `cp .env.example .env`, then fill in your Client ID, your Client Secret, and a `SESSION_SECRET` made with `openssl rand -hex 32`.
+3. Run `npm run dev` and open <http://127.0.0.1:4000>. Spotify doesn't accept `localhost`.
+
+You only need to sign in to save playlists and see your own top songs. Run the tests with `npm test`.
+
+## Project structure
+
+Built with Next.js, React, TypeScript and CSS Modules.
+
+| Folder | What's in it |
+|---|---|
+| [`app/api`](app/api) | The routes the page calls |
+| [`lib/matching`](lib/matching) | Traits, filters, fit and ranking |
+| [`lib/services`](lib/services) | Spotify, MusicBrainz, ListenBrainz, ReccoBeats and LRCLIB, with caching and retries |
+| [`lib/background`](lib/background) | Turning a cover into a palette |
+| [`components`](components), [`hooks`](hooks) | The interface and its state |
+
+This is a personal project, not a hosted product, and it isn't affiliated with any of these services. A Spotify app in development mode works for its owner and up to five people they add.
