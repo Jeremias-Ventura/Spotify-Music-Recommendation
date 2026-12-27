@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { AppError } from "@/lib/errors";
-import { finishSignIn, getSession } from "@/lib/session";
+import { finishSignIn, getSession } from "@/lib/services/session";
 
 /** Spotify sends people back here. Problems are passed to the page as `?signin=`. */
 export async function GET(request: Request) {

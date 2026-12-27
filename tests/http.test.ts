@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetHttp, requestJson } from "@/lib/http";
+import { resetHttp, requestJson } from "@/lib/services/http";
 
 const reply = (status: number, body: unknown = {}, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers });

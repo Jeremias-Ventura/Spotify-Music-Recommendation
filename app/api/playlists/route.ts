@@ -1,8 +1,8 @@
 import { AppError } from "@/lib/errors";
-import { createPlaylist } from "@/lib/playlists";
+import { createPlaylist } from "@/lib/services/account";
 import { readJson, respond, usingSamples } from "@/lib/respond";
-import { sampleUser } from "@/lib/sample-session";
-import { checkSameSite, getSession } from "@/lib/session";
+import { sampleUser } from "@/lib/sample";
+import { checkSameSite, getSession } from "@/lib/services/session";
 import { parsePlaylist } from "@/lib/validate";
 
 export function POST(request: Request) {

@@ -2,29 +2,23 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDiscovery } from "@/hooks/useDiscovery";
-import type { Album, Song } from "@/lib/types";
+import { emptyFilters, type Song, type SongFilters } from "@/lib/types";
 
 const song = (id: string): Song => ({
-  id, title: `Title ${id}`, artist: "A", album: "B", cover: null, year: 2015, spotifyUrl: "http://s",
+  id, title: `Title ${id}`, artist: "A", album: "B", cover: `cover-${id}`, year: 2015, spotifyUrl: "http://s",
 });
-const found = { status: "ok", results: ["r1", "r2", "r3"].map((id) => ({ ...song(id), match: "strong", reasons: [] })) };
+const found = { status: "ok", results: ["r1", "r2", "r3"].map((id) => ({ ...song(id), score: 1, recordingKey: id, reasons: [] })) };
 
-const album = (id: string): Album => ({
-  id, title: `Album ${id}`, artist: "A", cover: null, year: 2015, spotifyUrl: "http://s", songCount: 10,
-});
-const foundAlbums = { status: "ok", results: ["b1", "b2"].map((id) => ({ ...album(id), match: "strong", reasons: [] })) };
-
-const traits = { status: "ok", sounds: [{ name: "soul", like: ["X"] }, { name: "funk", like: [] }], suggested: ["soul"], year: 2015 };
-const KEY = "song-discovery-3";
+const KEY = "song-discovery-6";
+const selection = { ...emptyFilters(), genre: ["soul"] };
+const songTraits = { status: "ok", suggested: selection, options: {} };
 
 /** What each search asked for, and how to change the answers. */
-let searches: { songId: string; sounds: string[]; era: string }[];
+let searches: { songId: string; filters: SongFilters }[];
 let answer: { traits: () => unknown; discover: (songId: string) => Promise<Response> | Response };
 
-/** Every request, and the answers to album ones. */
+/** Every request. */
 let asked: { path: string; body: Record<string, unknown> | null }[];
-let albumAnswer: () => Promise<Response> | Response;
-let libraryAnswer: () => Promise<Response> | Response;
 
 let saves: { trackIds: string[]; finish: (url: string) => void }[];
 let traitCalls: number;
@@ -34,14 +28,10 @@ beforeEach(() => {
   traitCalls = 0;
   searches = [];
   asked = [];
-  albumAnswer = () => Response.json(foundAlbums);
-  libraryAnswer = () => Response.json({ saved: 1 });
-  answer = { traits: () => traits, discover: () => Response.json(found) };
+  answer = { traits: () => songTraits, discover: () => Response.json(found) };
   sessionStorage.clear();
   vi.stubGlobal("fetch", async (path: string, init?: { body?: string }) => {
     asked.push({ path, body: init?.body ? JSON.parse(init.body) : null });
-    if (path === "/api/albums/discover") return albumAnswer();
-    if (path.startsWith("/api/albums?")) return Response.json({ albums: [album("seed")] });
     if (path.startsWith("/api/songs?")) return Response.json({ songs: [song("seed")] });
     if (path === "/api/me") return Response.json({ user: { name: "Jo", picture: null } });
     if (path.endsWith("/traits")) {
@@ -53,7 +43,6 @@ beforeEach(() => {
       searches.push(asked);
       return answer.discover(asked.songId);
     }
-    if (path === "/api/library") return libraryAnswer();
     if (path === "/api/playlists") {
       return new Promise<Response>((done) => {
         saves.push({ trackIds: JSON.parse(init!.body!).trackIds, finish: (url) => done(Response.json({ url })) });
@@ -71,11 +60,29 @@ async function start() {
   const { result } = renderHook(() => useDiscovery());
   await waitFor(() => expect(result.current.user).not.toBeNull());
   await act(() => result.current.pick(song("seed")));
+  expect(searches).toHaveLength(1);
   expect(result.current.results).toHaveLength(3);
+  act(() => found.results.forEach(item => result.current.toggleKept(item)));
   return result;
 }
 
 describe("saving", () => {
+  it("collects more than ten songs across rankings and caps the draft at twenty", async () => {
+    const result = await start();
+    for (let batch = 0; batch < 2; batch++) {
+      const results = Array.from({ length: 10 }, (_, i) => {
+        const id = `batch-${batch}-${i}`;
+        return { ...found.results[0], id, recordingKey: id };
+      });
+      answer.discover = () => Response.json({ status: "ok", results });
+      await act(() => result.current.updateSelection({ ...selection, vibe: [String(batch)] }));
+      act(() => results.forEach(track => result.current.toggleKept(track)));
+    }
+    expect(result.current.kept).toHaveLength(20);
+    expect(result.current.kept[0].id).toBe("r1");
+    expect(result.current.kept.at(-1)?.id).toBe("batch-1-6");
+  });
+
   it("makes one playlist when clicked twice", async () => {
     const result = await start();
     act(() => void (result.current.save(), result.current.save()));
@@ -88,134 +95,193 @@ describe("saving", () => {
     const result = await start();
     act(() => void result.current.save());
     act(() => {
-      result.current.toggleKept("r1");
+      result.current.toggleKept(found.results[0]);
       result.current.setName("Other");
     });
     expect(result.current.kept).toHaveLength(3);
-    expect(result.current.name).toBe("More like Title seed");
+    expect(result.current.name).toBe("Songs Like Title seed");
     await act(async () => saves[0].finish("http://one"));
     expect(result.current.playlistUrl).toBe("http://one");
 
-    act(() => result.current.toggleKept("r1"));
+    act(() => result.current.toggleKept(found.results[0]));
     expect(result.current.playlistUrl).toBeNull();
     act(() => void result.current.save());
     expect(saves[1].trackIds).toEqual(["r2", "r3"]);
   });
 
-  it("doesn't save while the list is updating, or update the list while saving", async () => {
+  it("starts a new playlist for each song", async () => {
     const result = await start();
-    let finish = () => {};
-    answer.discover = () => new Promise((done) => { finish = () => done(Response.json(found)); });
-    act(() => result.current.setEra("older"));
-    act(() => void result.current.discover());
-    await act(() => result.current.save());
-    expect(saves).toHaveLength(0);
-    await act(async () => finish());
-
-    act(() => void result.current.save());
-    await act(() => result.current.discover());
-    expect(searches).toHaveLength(2);
-    await act(async () => saves[0].finish("http://one"));
-    expect(result.current.playlistUrl).toBe("http://one");
+    act(() => result.current.setName("Favorites"));
+    await act(() => result.current.pick(song("next")));
+    expect(result.current).toMatchObject({ kept: [], name: "Songs Like Title next", playlistUrl: null, saving: "idle" });
+    act(() => result.current.toggleKept(found.results[1]));
+    act(() => result.current.toggleKept(found.results[1]));
+    expect(result.current).toMatchObject({ kept: [], name: "Songs Like Title next" });
   });
 
-  it("never links one song's playlist to another song's results", async () => {
+  it("brings a song's own playlist back when it is chosen again", async () => {
+    const result = await start();
+    act(() => result.current.setName("Favorites"));
+    act(() => result.current.clear());
+    await act(() => result.current.pick(song("next")));
+    act(() => result.current.toggleKept(found.results[1]));
+    await act(() => result.current.pick(song("seed")));
+    expect(result.current.name).toBe("Favorites");
+    expect(result.current.kept.map((k) => k.id)).toEqual(["r1", "r2", "r3"]);
+    await act(() => result.current.pick(song("next")));
+    expect(result.current.kept.map((k) => k.id)).toEqual(["r2"]);
+  });
+
+  it("remembers a playlist was created, so it can't be made twice by leaving and coming back", async () => {
     const result = await start();
     act(() => void result.current.save());
     await act(() => result.current.pick(song("next")));
-    await act(async () => saves[0].finish("http://old"));
-    expect(result.current.playlistUrl).toBeNull();
-    expect(result.current.saving).toBe("idle");
+    await act(async () => saves[0].finish("http://one"));
+    expect(result.current).toMatchObject({ playlistUrl: null, saving: "idle" });
+    await act(() => result.current.pick(song("seed")));
+    expect(result.current).toMatchObject({ playlistUrl: "http://one", saving: "ready" });
+  });
+
+  it("shows the link when someone leaves and is back before the playlist is ready", async () => {
+    const result = await start();
+    act(() => void result.current.save());
+    await act(() => result.current.pick(song("next")));
+    await act(() => result.current.pick(song("seed")));
+    await act(async () => saves[0].finish("http://one"));
+    expect(result.current).toMatchObject({ playlistUrl: "http://one", saving: "ready" });
+  });
+
+  it("leaves guests out of the automatic name", async () => {
+    const { result } = renderHook(() => useDiscovery());
+    await act(() => result.current.pick({ ...song("x"), title: "Pudgy (with Lil Uzi Vert)" }));
+    expect(result.current.name).toBe("Songs Like Pudgy");
+    await act(() => result.current.pick({ ...song("y"), title: "Without Me (Live)" }));
+    expect(result.current.name).toBe("Songs Like Without Me (Live)");
+  });
+
+  it("keeps the draft on a failed save", async () => {
+    const result = await start();
+    vi.stubGlobal("fetch", async () => Response.json({ error: "busy", message: "Offline" }, { status: 503 }));
+    await act(() => result.current.save());
+    expect(result.current.kept).toHaveLength(3);
+    expect(result.current.saving).toBe("error");
   });
 });
 
-describe("picking a song", () => {
-  const busy = () => Response.json({ error: "busy", message: "Busy" }, { status: 503 });
-
-  it("shows songs straight away, using the suggested sounds", async () => {
-    const result = await start();
-    expect(result.current.filters).toEqual({ sounds: ["soul"], era: "any", reach: "any" });
-    expect(searches).toEqual([{ songId: "seed", sounds: ["soul"], era: "any", reach: "any" }]);
-    expect(result.current.outdated).toBe(false);
-  });
-
-  it("shows songs even when no sound can be suggested", async () => {
-    answer.traits = () => ({ ...traits, status: "limited", suggested: [] });
-    await start();
-    expect(searches).toEqual([{ songId: "seed", sounds: [], era: "any", reach: "any" }]);
-  });
-
-  it("doesn't search when nothing is known about the song", async () => {
-    answer.traits = () => ({ status: "no_data", sounds: [], suggested: [], year: null });
+describe("song filters", () => {
+  it("finds songs from the suggestions straight away, then again after each change", async () => {
     const { result } = renderHook(() => useDiscovery());
     await act(() => result.current.pick(song("seed")));
+    expect(result.current.selection).toEqual(selection);
+    expect(searches).toEqual([{ songId: "seed", filters: selection }]);
+    const changed = { ...selection, vibe: ["chill"] };
+    await act(() => result.current.updateSelection(changed));
+    expect(searches[1]).toEqual({ songId: "seed", filters: changed });
+    expect(result.current.kept).toEqual([]);
+    expect(result.current.results).toHaveLength(3);
+  });
+
+  it("never searches a song with no suggestions until a filter is chosen", async () => {
+    answer.traits = () => ({ ...songTraits, suggested: emptyFilters() });
+    const { result } = renderHook(() => useDiscovery());
+    await act(() => result.current.pick(song("seed")));
+    expect(result.current.reading).toBe("ready");
     expect(searches).toHaveLength(0);
-    expect(result.current.discovering).toBe("idle");
+    await act(() => result.current.updateSelection(selection));
+    expect(searches).toHaveLength(1);
   });
 
-  it("says it is finding songs the whole time, with no gap between the two steps", async () => {
+  it("clears results without a POST and ignores in-flight results", async () => {
+    const result = await start();
     let finish = () => {};
-    answer.discover = () => new Promise((done) => { finish = () => done(Response.json(found)); });
-    const { result } = renderHook(() => useDiscovery());
-    await act(async () => void result.current.pick(song("seed")));
-    await waitFor(() => expect(searches).toHaveLength(1));
-    expect([result.current.reading, result.current.discovering]).toEqual(["ready", "loading"]);
+    answer.discover = () => new Promise(done => { finish = () => done(Response.json(found)); });
+    act(() => void result.current.updateSelection({ ...selection, energy: ["mellow"] }));
+    await act(() => result.current.updateSelection(emptyFilters()));
     await act(async () => finish());
-    expect(result.current.discovering).toBe("ready");
+    expect(result.current.results).toEqual([]);
+    expect(result.current.kept).toHaveLength(3);
+    expect(result.current.discovering).toBe("idle");
+    expect(searches).toHaveLength(2);
+    answer.discover = () => Response.json(found);
+    await act(() => result.current.updateSelection(selection));
+    expect(result.current.results).toHaveLength(3);
   });
 
-  it("ignores the old song's answer after changing songs", async () => {
+  it("ignores late responses after switching songs", async () => {
+    const result = await start();
     let finish = () => {};
-    answer.discover = (songId) =>
-      songId === "seed"
-        ? new Promise((done) => { finish = () => done(Response.json(found)); })
-        : Response.json({ status: "ok", results: [found.results[2]] });
-    const { result } = renderHook(() => useDiscovery());
-    await act(async () => void result.current.pick(song("seed")));
+    answer.discover = () => new Promise(done => { finish = () => done(Response.json(found)); });
+    act(() => void result.current.updateSelection({ ...selection, energy: ["mellow"] }));
+    answer.discover = () => Response.json({ status: "ok", results: [found.results[2]] });
     await act(() => result.current.pick(song("next")));
     await act(async () => finish());
     expect(result.current.picked?.id).toBe("next");
     expect(result.current.results.map((r) => r.id)).toEqual(["r3"]);
   });
 
-  it("can try again after the search fails, with the same sounds", async () => {
-    answer.discover = busy;
-    const { result } = renderHook(() => useDiscovery());
-    await act(() => result.current.pick(song("seed")));
-    expect(result.current.discovering).toBe("error");
-    answer.discover = () => Response.json(found);
-    await act(() => result.current.retry());
-    expect(result.current.results).toHaveLength(3);
-    expect(searches.map((s) => s.sounds)).toEqual([["soul"], ["soul"]]);
-    expect(result.current.error).toBeNull();
-  });
-
-  it("can try again after looking the song up fails", async () => {
+  it("can retry both stages", async () => {
     answer.traits = () => { throw new Error("offline"); };
     const { result } = renderHook(() => useDiscovery());
     await act(() => result.current.pick(song("seed")));
     expect(result.current.reading).toBe("error");
-    answer.traits = () => traits;
+    answer.traits = () => songTraits;
+    answer.discover = () => Response.json({ error: "busy", message: "Busy" }, { status: 503 });
     await act(() => result.current.retry());
+    expect(result.current).toMatchObject({ reading: "ready", discovering: "error" });
+    answer.discover = () => Response.json(found);
+    await act(() => result.current.retry());
+    expect(traitCalls).toBe(2);
     expect(result.current.results).toHaveLength(3);
+    expect(result.current.error).toBeNull();
   });
 });
 
-describe("removing songs", () => {
-  it("keeps them out when the list is updated, and forgets them with a new song", async () => {
-    const result = await start();
-    act(() => result.current.toggleKept("r1"));
-    act(() => result.current.setEra("older"));
-    await act(() => result.current.discover());
-    expect(searches[1].era).toBe("older");
-    expect(result.current.kept.map((r) => r.id)).toEqual(["r2", "r3"]);
-    await act(() => result.current.pick(song("next")));
-    expect(result.current.kept).toHaveLength(3);
+describe("searching while typing", () => {
+  const lookups = () => asked.filter((a) => a.path.startsWith("/api/songs?")).map((a) => a.path);
+  const type = async (result: { current: ReturnType<typeof useDiscovery> }, text: string, wait: number) => {
+    act(() => result.current.setQuery(text));
+    await act(() => vi.advanceTimersByTimeAsync(wait));
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("waits for a pause, then searches once", async () => {
+    const { result } = renderHook(() => useDiscovery());
+    await type(result, "bi", 100);
+    await type(result, "bill", 100);
+    expect(lookups()).toEqual([]);
+    await type(result, "bill ", 400);
+    expect(lookups()).toEqual(["/api/songs?q=bill"]);
+    expect(result.current.found).toHaveLength(1);
+  });
+
+  it("does not search twice when Enter is pressed first", async () => {
+    const { result } = renderHook(() => useDiscovery());
+    await type(result, "bill", 50);
+    await act(() => result.current.search());
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(lookups()).toHaveLength(1);
+  });
+
+  it("clears the list when the text is too short to search", async () => {
+    const { result } = renderHook(() => useDiscovery());
+    await type(result, "bill", 400);
+    await type(result, "b", 400);
+    expect(result.current).toMatchObject({ found: [], searching: "idle" });
+    expect(lookups()).toHaveLength(1);
+  });
+
+  it("clears what was typed once a song is chosen", async () => {
+    const { result } = renderHook(() => useDiscovery());
+    await type(result, "bill", 400);
+    await act(() => result.current.pick(song("seed")));
+    expect(result.current).toMatchObject({ query: "", found: [] });
   });
 });
 
 describe("coming back from signing in", () => {
-  const saved = { mode: "songs", picked: song("seed"), filters: { sounds: ["soul"], era: "older", reach: "any" }, discovery: null, removed: [], name: "Mine" };
+  const saved = { picked: song("seed"), selection, songTraits,
+    discovery: null, kept: [found.results[1]], name: "Mine" };
   const comeBack = async (data: unknown, key = KEY) => {
     sessionStorage.setItem(key, typeof data === "string" ? data : JSON.stringify(data));
     const { result } = renderHook(() => useDiscovery());
@@ -223,149 +289,39 @@ describe("coming back from signing in", () => {
     return result;
   };
 
-  it("looks the song up again when that had not finished", async () => {
-    const result = await comeBack({ ...saved, traits: null });
-    await waitFor(() => expect(result.current.results).toHaveLength(3));
-    expect(result.current.traits).toEqual(traits);
+  it("finds the songs again when they had not arrived", async () => {
+    const result = await comeBack(saved);
+    expect(result.current.selection).toEqual(selection);
+    expect(result.current.kept).toEqual(saved.kept);
+    expect(traitCalls).toBe(0);
+    expect(searches).toEqual([{ songId: "seed", filters: selection }]);
+  });
+  it("retries an incomplete trait lookup", async () => {
+    const result = await comeBack({ ...saved, songTraits: null });
+    await waitFor(() => expect(result.current.songTraits).toEqual(songTraits));
     expect(traitCalls).toBe(1);
   });
-
-  it("searches again, with the same choices, when the songs had not arrived", async () => {
-    const result = await comeBack({ ...saved, traits });
-    await waitFor(() => expect(result.current.results).toHaveLength(3));
-    expect(traitCalls).toBe(0);
-    expect(searches).toEqual([{ songId: "seed", ...saved.filters }]);
-    expect(result.current.name).toBe("Mine");
+  it("asks for nothing when no filters are chosen", async () => {
+    await comeBack({ ...saved, selection: emptyFilters() });
+    expect(searches).toEqual([]);
   });
-
-  it("restores the results without searching again", async () => {
-    const result = await comeBack({ ...saved, traits, used: saved.filters, discovery: found, removed: ["r1"] });
-    expect(result.current.kept.map((r) => r.id)).toEqual(["r2", "r3"]);
-    expect(result.current.name).toBe("Mine");
-    expect(result.current.outdated).toBe(false);
-    expect(searches).toHaveLength(0);
+  it("restores results and added items independently", async () => {
+    const result = await comeBack({ ...saved, discovery: found });
+    expect(result.current.kept).toEqual(saved.kept);
+    expect(result.current.results).toHaveLength(3);
+    expect(searches).toEqual([]);
   });
-
-  it("ignores data it can't read, or saved by an older version", async () => {
+  it("keeps the playlists of other songs too", async () => {
+    const other = { kept: [found.results[2]], name: "Other", playlistUrl: null };
+    const result = await comeBack({ ...saved, discovery: found, drafts: [["other", other]] });
+    await act(() => result.current.pick(song("other")));
+    expect(result.current).toMatchObject({ name: "Other", kept: other.kept });
+    await act(() => result.current.pick(song("seed")));
+    expect(result.current).toMatchObject({ name: "Mine", kept: saved.kept });
+  });
+  it("ignores malformed or old snapshots", async () => {
     expect((await comeBack("{oops")).current.picked).toBeNull();
     cleanup();
-    const old = { ...saved, song: saved.picked, traits, discovery: found };
-    expect((await comeBack(old, "song-discovery-2")).current.picked).toBeNull();
-  });
-});
-
-it("says when the results no longer match the filters", async () => {
-  const result = await start();
-  expect(result.current.outdated).toBe(false);
-  act(() => result.current.setEra("older"));
-  expect(result.current.outdated).toBe(true);
-  act(() => result.current.setEra("any"));
-  expect(result.current.outdated).toBe(false);
-});
-
-describe("albums", () => {
-  const startAlbums = async () => {
-    const { result } = renderHook(() => useDiscovery());
-    await waitFor(() => expect(result.current.user).not.toBeNull());
-    act(() => result.current.setMode("albums"));
-    return result;
-  };
-
-  it("starts with songs", async () => {
-    expect((await start()).current.mode).toBe("songs");
-  });
-
-  it("finds and matches albums", async () => {
-    const result = await startAlbums();
-    act(() => result.current.setQuery("x y"));
-    await act(() => result.current.search());
-    expect(result.current.found.map((a) => a.id)).toEqual(["seed"]);
-    await act(() => result.current.pick(result.current.found[0]));
-    expect(result.current.results.map((a) => a.id)).toEqual(["b1", "b2"]);
-    expect(asked.slice(1)).toEqual([
-      { path: "/api/albums?q=x%20y", body: null },
-      { path: "/api/albums/seed/traits", body: null },
-      { path: "/api/albums/discover", body: { albumId: "seed", sounds: ["soul"], era: "any", reach: "any" } },
-    ]);
-  });
-
-  it("adds each album to the library on its own, once", async () => {
-    const result = await startAlbums();
-    await act(() => result.current.pick(album("seed")));
-    let finish = () => {};
-    libraryAnswer = () => new Promise((done) => { finish = () => done(Response.json({ saved: 1 })); });
-    act(() => void (result.current.addAlbum("b2"), result.current.addAlbum("b2")));
-    expect(result.current.added).toEqual({ b2: "loading" });
-    await act(async () => finish());
-    expect(result.current.added).toEqual({ b2: "ready" });
-    await act(() => result.current.addAlbum("b2"));
-    expect(asked.filter((a) => a.path === "/api/library").map((a) => a.body)).toEqual([{ albumIds: ["b2"] }]);
-  });
-
-  it("keeps albums marked as added when the list is refined, and forgets them with a new album", async () => {
-    const result = await startAlbums();
-    await act(() => result.current.pick(album("seed")));
-    await act(() => result.current.addAlbum("b1"));
-    act(() => result.current.setEra("older"));
-    await act(() => result.current.discover());
-    expect(result.current.added).toEqual({ b1: "ready" });
-    await act(() => result.current.pick(album("next")));
-    expect(result.current.added).toEqual({});
-  });
-
-  it("asks to sign in when adding fails for that reason, and lets the album be tried again", async () => {
-    const result = await startAlbums();
-    await act(() => result.current.pick(album("seed")));
-    libraryAnswer = () => Response.json({ error: "not_signed_in", message: "Sign in again" }, { status: 401 });
-    await act(() => result.current.addAlbum("b1"));
-    expect(result.current).toMatchObject({ added: { b1: "error" }, user: null, error: { error: "not_signed_in" } });
-    libraryAnswer = () => Response.json({ saved: 1 });
-    await act(() => result.current.addAlbum("b1"));
-    expect(result.current.added).toEqual({ b1: "ready" });
-    expect(result.current.error).toBeNull();
-  });
-
-  it("ignores an answer for an album that is no longer on screen", async () => {
-    const result = await startAlbums();
-    await act(() => result.current.pick(album("seed")));
-    let finish = () => {};
-    libraryAnswer = () => new Promise((done) => { finish = () => done(Response.json({ saved: 1 })); });
-    act(() => void result.current.addAlbum("b1"));
-    await act(() => result.current.pick(album("next")));
-    await act(async () => finish());
-    expect(result.current.added).toEqual({});
-  });
-
-  it("starts over when switching, but keeps what was typed", async () => {
-    const result = await start();
-    act(() => result.current.setQuery("typed"));
-    act(() => result.current.setMode("albums"));
-    expect(result.current).toMatchObject({ mode: "albums", picked: null, found: [], results: [], query: "typed", discovering: "idle", searching: "idle" });
-    act(() => result.current.setMode("albums"));
-    expect(result.current.mode).toBe("albums");
-  });
-
-  it("ignores answers that arrive after switching", async () => {
-    const result = await startAlbums();
-    let finish = () => {};
-    albumAnswer = () => new Promise((done) => { finish = () => done(Response.json(foundAlbums)); });
-    await act(async () => void result.current.pick(album("seed")));
-    await waitFor(() => expect(result.current.discovering).toBe("loading"));
-    act(() => result.current.setQuery("x"));
-    let searching: Promise<void> | undefined;
-    act(() => { searching = result.current.search(); });
-    act(() => result.current.setMode("songs"));
-    await act(async () => { finish(); await searching; });
-    expect(result.current).toMatchObject({ mode: "songs", results: [], found: [], discovering: "idle" });
-  });
-
-  it("comes back from signing in to the same album", async () => {
-    sessionStorage.setItem(KEY, JSON.stringify({
-      mode: "albums", picked: album("seed"), traits, filters: { sounds: [], era: "any", reach: "any" }, used: null, discovery: null, removed: [], name: "Mine",
-      added: { b1: "ready", b2: "loading" },
-    }));
-    const { result } = renderHook(() => useDiscovery());
-    await waitFor(() => expect(result.current.results).toHaveLength(2));
-    expect(result.current).toMatchObject({ mode: "albums", name: "Mine", added: { b1: "ready" } });
+    expect((await comeBack(saved, "song-discovery-5")).current.picked).toBeNull();
   });
 });

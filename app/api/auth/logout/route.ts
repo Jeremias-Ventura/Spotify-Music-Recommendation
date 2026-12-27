@@ -1,6 +1,6 @@
 import { respond, usingSamples } from "@/lib/respond";
-import { setSampleUser } from "@/lib/sample-session";
-import { checkSameSite, getSession } from "@/lib/session";
+import { setSampleUser } from "@/lib/sample";
+import { checkSameSite, getSession } from "@/lib/services/session";
 
 export function POST(request: Request) {
   return respond(async () => {

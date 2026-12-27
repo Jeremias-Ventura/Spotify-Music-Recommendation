@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetHttp } from "@/lib/http";
-import { checkSameSite, finishSignIn, getUserToken, startSignIn, type Session } from "@/lib/session";
-import { createPlaylist, getUser, saveAlbums } from "@/lib/playlists";
+import { resetHttp } from "@/lib/services/http";
+import { checkSameSite, finishSignIn, getUserToken, startSignIn, type Session } from "@/lib/services/session";
+import { createPlaylist, getUser } from "@/lib/services/account";
 
 function fakeSession(over: Partial<Session> = {}) {
   const session = {
@@ -47,14 +47,14 @@ afterEach(() => {
 });
 
 describe("signing in", () => {
-  it("sends people to Spotify asking only to make private playlists and save to their library", async () => {
+  it("sends people to Spotify asking only to make private playlists and see their top songs", async () => {
     const session = fakeSession();
     const url = new URL(await startSignIn(session));
     expect(url.origin + url.pathname).toBe("https://accounts.spotify.com/authorize");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       response_type: "code",
       client_id: "client",
-      scope: "playlist-modify-private user-library-modify",
+      scope: "playlist-modify-private user-top-read",
       redirect_uri: "http://127.0.0.1:4000/api/auth/callback",
       state: session.state,
     });
@@ -193,36 +193,6 @@ describe("createPlaylist", () => {
     const session = signedIn();
     await expect(createPlaylist(session, "Mix", [id(1)])).rejects.toMatchObject({ code: "not_signed_in" });
     expect(session.destroy).toHaveBeenCalled();
-  });
-});
-
-describe("saveAlbums", () => {
-  const allowed = () =>
-    fakeSession({ access: "a", refresh: "r", until: Date.now() + HOUR, scope: "playlist-modify-private user-library-modify" });
-
-  it("adds the albums to the library in one request", async () => {
-    const calls = serve(() => [200, {}]);
-    await saveAlbums(allowed(), [id(1), id(2)]);
-    expect(calls.map((c) => [c.method, decodeURIComponent(c.url)])).toEqual([
-      ["PUT", `https://api.spotify.com/v1/me/library?uris=spotify:album:${id(1)},spotify:album:${id(2)}`],
-    ]);
-  });
-
-  it("asks to sign in again, without signing out, when the sign-in predates saving albums", async () => {
-    const calls = serve(() => [200, {}]);
-    const session = fakeSession({ access: "a", refresh: "r", until: Date.now() + HOUR, scope: "playlist-modify-private" });
-    await expect(saveAlbums(session, [id(1)])).rejects.toMatchObject({
-      code: "not_signed_in", message: expect.stringContaining("Sign in to Spotify again"),
-    });
-    await expect(saveAlbums(fakeSession({ access: "a", refresh: "r", until: Date.now() + HOUR }), [id(1)])).rejects.toMatchObject({ code: "not_signed_in" });
-    expect(session.destroy).not.toHaveBeenCalled();
-    expect(calls).toEqual([]);
-  });
-
-  it("refuses ids that aren't Spotify albums", async () => {
-    const calls = serve(() => [200, {}]);
-    await expect(saveAlbums(allowed(), ["sample-result-1"])).rejects.toMatchObject({ code: "bad_request" });
-    expect(calls).toEqual([]);
   });
 });
 

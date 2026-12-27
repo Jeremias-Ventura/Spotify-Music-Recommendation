@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetHttp } from "@/lib/http";
-import { findRecording, getDetails } from "@/lib/listenbrainz";
+import { resetHttp } from "@/lib/services/http";
+import { findRecording, findSongs, getDetails } from "@/lib/services/listenbrainz";
 import nights from "./fixtures/metadata-nights.json";
 
 /** Answers by matching part of the address. Unlisted addresses return 404. */
@@ -112,7 +112,7 @@ describe("getDetails", () => {
       year: 2016,
       listeners: 8000,
     });
-    expect(found?.sounds[0]).toEqual({ name: "contemporary r&b", weight: 3 });
+    expect(found?.tags?.recording?.map((t) => t.tag)).toContain("contemporary r&b");
   });
 
   it("uses the year a song first came out, not a later reissue's", async () => {
@@ -129,5 +129,47 @@ describe("getDetails", () => {
     calls.length = 0;
     expect((await getDetails([])).size).toBe(0);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("findSongs", () => {
+  type Asked = { artist_credit_name: string; recording_name: string }[];
+  let calls: Asked[];
+  const serveSongs = (answer: (asked: Asked) => unknown) => {
+    calls = [];
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      calls.push(JSON.parse(init.body));
+      return Response.json(answer(calls.at(-1)!));
+    });
+  };
+  const row = (index: number, title: string, artist: string, id: string) => ({
+    index, artist_credit_arg: artist, recording_name: title, artist_credit_name: artist, recording_mbid: id, artist_mbids: [`m-${artist}`],
+  });
+
+  it("matches a whole track list at once, refusing other titles and artists", async () => {
+    serveSongs(() => [row(1, "Two", "X", "r2"), row(0, "one", "X", "r1"), row(2, "Three (live)", "X", "r3"), row(3, "Four", "Z", "r4")]);
+    const songs = ["One (feat. Y)", "Two", "Three", "Four", "Five"].map((title) => ({ title, artists: ["X"] }));
+    expect(await findSongs(songs)).toEqual(["r1", "r2"]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0].recording_name).toBe("One");
+  });
+
+  it("finds songs with guests under each way of crediting them, once per song", async () => {
+    serveSongs((everything) =>
+      everything.flatMap((asked, index) =>
+        ["X & Y", "X feat. Z", "X"].includes(asked.artist_credit_name) && !(asked.recording_name === "Two" && asked.artist_credit_name === "X")
+          ? [row(index, asked.recording_name, asked.artist_credit_name, `${asked.recording_name} by ${asked.artist_credit_name}`)]
+          : [],
+      ),
+    );
+    const songs = [{ title: "One", artists: ["X", "Y"] }, { title: "Two", artists: ["X", "Z"] }, { title: "Three", artists: ["X"] }, { title: "Four", artists: ["X", "Y", "Z"] }];
+    expect(await findSongs(songs)).toEqual(["One by X & Y", "Two by X feat. Z", "Three by X", "Four by X"]);
+    expect(calls[0].map((asked) => asked.artist_credit_name)).toContain("X, Y & Z");
+  });
+
+  it("asks nothing when there are no songs", async () => {
+    serveSongs(() => []);
+    expect(await findSongs([])).toEqual([]);
+    expect(calls).toHaveLength(0);
   });
 });

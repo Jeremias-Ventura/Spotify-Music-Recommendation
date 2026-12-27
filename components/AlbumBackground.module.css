@@ -1,0 +1,22 @@
+.background, .layer, .grain { position: absolute; inset: 0; overflow: hidden; }
+.background { position: fixed; z-index: -1; pointer-events: none; background: #121214; }
+.layer { animation: appear 1.5s ease-in-out; }
+.layer:first-child { animation: none; }
+.glow { position: absolute; will-change: transform; animation: drift 35s ease-in-out infinite alternate; }
+.glow:nth-child(2) { animation: sway 43s ease-in-out -12s infinite alternate; }
+.glow:nth-child(3) { animation: drift 27s ease-in-out -8s infinite alternate-reverse; }
+.glow:nth-child(4) { animation: sway 39s ease-in-out -20s infinite alternate-reverse; }
+.grain { background: url("/noise.png") 0 0 / 256px; mix-blend-mode: overlay; opacity: .2; }
+
+@keyframes appear { from { opacity: 0; } }
+@keyframes drift {
+  from { transform: translate(-3%, -2%) scale(1); }
+  to { transform: translate(3%, 4%) scale(1.06); }
+}
+@keyframes sway {
+  from { transform: translate(3%, -3%) scale(1.05); }
+  to { transform: translate(-4%, 3%) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glow, .glow:nth-child(n) { animation: none; }
+}

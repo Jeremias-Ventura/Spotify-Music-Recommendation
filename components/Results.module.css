@@ -1,0 +1,81 @@
+.results { display: grid; grid-template-columns: minmax(360px, 466px) minmax(0, 1fr); column-gap: 57px; align-items: start; }
+.results h2 { font-weight: 600; font-size: 24px; line-height: 36px; }
+.results h2:focus { outline: none; }
+.text { flex: 1; min-width: 0; }
+.text p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.text a { text-decoration: none; }
+.text a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.hint { font-size: 14px; color: var(--soft); }
+
+.seed { display: flex; align-items: center; gap: 17.5px; margin-top: 12px; }
+.seedTitle, .name { font-weight: 600; font-size: 20px; line-height: 28px; }
+.seedArtist { font-size: 15px; line-height: 22px; color: var(--soft); }
+.name { display: block; width: 100%; border-radius: 4px; text-overflow: ellipsis; }
+.name:hover:enabled { background: rgb(255 255 255 / .08); box-shadow: 0 0 0 4px rgb(255 255 255 / .08); }
+.name:focus { outline: none; background: rgb(255 255 255 / .12); box-shadow: 0 0 0 4px rgb(255 255 255 / .12); }
+.song .hint { margin-top: 14px; }
+
+.area { margin-top: 16px; min-width: 0; }
+.area legend, .area h3 { font-weight: 600; font-size: 20px; line-height: 30px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }
+.chip { display: flex; flex-direction: column; justify-content: center; gap: 2px; max-width: 100%; padding: 7px 12px; border-radius: 15px; background: rgb(255 255 255 / .03); text-align: left; transition: background-color .2s; }
+.chip span { font-weight: 600; font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
+.chipLabel { display: flex; align-items: baseline; gap: 7px; }
+.chipLabel b { font-weight: 500; font-size: 12px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.chip[aria-pressed="true"] b { color: #fff; }
+.legend { margin-top: 14px; font-size: 13px; line-height: 19px; color: var(--soft); }
+.chip:hover { background: rgb(255 255 255 / .1); }
+.chip[aria-pressed="true"] { background: var(--selected); }
+.chip[aria-pressed="true"]:hover { background: rgb(255 255 255 / .26); }
+.more, .clear { font-weight: 500; font-size: 13px; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; }
+.more { padding: 7px 8px; }
+.more:hover, .clear:hover { color: #fff; }
+.clear { margin-top: 20px; }
+.chipBone { width: 104px; height: 35px; border-radius: 15px; }
+.chipBone:nth-child(2n) { width: 88px; }
+
+.matchesHeading { display: flex; align-items: center; justify-content: space-between; min-height: 37px; padding: 0 13px 0 12px; margin-bottom: 13px; }
+.matches ul, .rows, .playlist ul { display: grid; gap: 4.4px; }
+.row { display: flex; align-items: center; gap: 15.4px; height: 70.4px; padding: 0 13.2px; border-radius: 15px; min-width: 0; transition: background-color .2s; }
+.matches .row:hover { background: rgb(255 255 255 / .06); }
+.matches .added, .matches .added:hover { background: var(--selected); }
+.added .rowDetail { color: #fff; }
+.rowTitle { font-weight: 600; font-size: 16.5px; line-height: 25px; }
+.rowDetail { font-size: 14.3px; line-height: 21px; color: var(--soft); }
+.rowBone { background: rgb(255 255 255 / .06); height: 70.4px; border-radius: 15px; }
+/* Waits a moment first, so quick updates don't flash. */
+.updating { animation: fade .2s .2s both; }
+@keyframes fade { to { opacity: .5; } }
+.limited { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 13px 8px 16px; margin-bottom: 8px; border-radius: 15px; background: rgb(0 0 0 / .25); font-size: 14px; }
+
+.empty { margin-top: 16px; padding: 24px; border-radius: 15px; background: rgb(255 255 255 / .06); }
+.empty p:first-child { font-weight: 600; font-size: 18px; }
+.empty p + p { margin-top: 4px; font-size: 14.3px; color: var(--soft); }
+.matches .empty { margin-top: 0; }
+
+.playlist { grid-column: 1 / -1; margin-top: 64px; scroll-margin-top: 24px; }
+.playlist .seed { max-width: 640px; }
+.playlist ul { margin-top: 24px; }
+.playlist .row { padding: 0; }
+.playlist > .hint { margin-top: 20px; }
+
+@media (max-width: 1080px) {
+  .results { display: block; }
+  .matches { margin-top: 44px; }
+  .matchesHeading { padding-left: 0; }
+  .song, .playlist .seed { max-width: 640px; }
+  .playlist { margin-top: 44px; }
+}
+@media (max-width: 560px) {
+  .results h2 { font-size: 21px; }
+  .seed { gap: 12px; }
+  .seedTitle, .name { font-size: 17px; line-height: 25px; }
+  .seedArtist { font-size: 13px; }
+  .area legend, .area h3 { font-size: 18px; }
+  .matches .row { padding: 0 10px; margin: 0 -10px; }
+  .matches ul { padding: 0; }
+  .row { gap: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chip, .row { transition: none; }
+}
