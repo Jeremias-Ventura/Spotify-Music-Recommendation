@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOtherVersion, normalizeTitle, sameSong } from "@/lib/text";
+import { isOtherVersion, normalizeTitle, sameSong } from "@/lib/matching/text";
 
 describe("normalizeTitle", () => {
   it("ignores version notes and featured artists", () => {

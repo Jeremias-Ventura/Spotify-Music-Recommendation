@@ -1,0 +1,24 @@
+.header { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: 85px; padding: 0 48px 0 24px; max-width: 1440px; margin: auto; }
+.logo { display: flex; align-items: center; gap: 3.6px; font-weight: 700; font-size: 24.75px; line-height: 1.5; border-radius: 6px; }
+.main { max-width: 1440px; margin: auto; padding: 0 65px 64px; min-height: calc(100dvh - 150px); }
+.note { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; width: fit-content; max-width: 100%; margin: 0 auto 24px; padding: 10px 18px; border-radius: 15px; background: rgb(0 0 0 / .35); font-size: 14px; }
+.footer { max-width: 1440px; margin: auto; padding: 0 65px 28px; font-size: 12px; color: var(--soft); }
+/* Room to scroll the last song clear of the player. */
+.footer.raised { padding-bottom: 230px; }
+
+.profile { position: relative; }
+.avatar { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 20px; overflow: hidden; border: .8px solid rgb(250 248 245 / .22); background: rgb(255 255 255 / .15); font-weight: 600; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.menu { position: absolute; right: 0; top: 50px; display: grid; gap: 12px; padding: 16px; border-radius: 15px; background: rgb(24 26 29 / .96); border: 1px solid var(--edge); font-size: 14px; }
+
+@media (max-width: 1080px) {
+  .header { padding: 0 24px; }
+  .main { padding: 0 24px 48px; }
+  .footer { padding: 0 24px 24px; }
+}
+@media (max-width: 560px) {
+  .header { height: 72px; padding: 0 16px; }
+  .logo { font-size: 21px; }
+  .main { padding: 0 16px 40px; }
+  .footer { padding: 0 16px 20px; }
+}

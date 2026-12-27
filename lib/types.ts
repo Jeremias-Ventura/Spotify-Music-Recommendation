@@ -10,34 +10,11 @@ export type Song = {
   spotifyUrl: string;
 };
 
-export type Album = {
-  id: string;
-  title: string;
-  artist: string;
-  cover: string | null;
-  year: number | null;
-  spotifyUrl: string;
-  songCount: number;
-};
-
-export type Era = "any" | "same" | "older" | "newer";
-export type Reach = "any" | "known" | "deeper";
-
 /** ok: plenty to work with. limited: some, but thin. no_data: nothing trustworthy. */
-export type Status = "ok" | "limited" | "no_data";
+type Status = "ok" | "limited" | "no_data";
 
-/** A sound someone can choose. like: up to two artists known for it. */
-export type SoundChoice = { name: string; like: string[] };
-
-/** suggested: up to two of the sounds that fit this song best. Empty when that isn't known. */
-export type Traits = { status: Status; sounds: SoundChoice[]; suggested: string[]; year: number | null };
-export type Filters = { sounds: string[]; era: Era; reach: Reach };
-
-export type Result = Song & { match: "strong" | "close"; reasons: string[] };
-export type Discovery = { status: Status; results: Result[] };
-
-export type AlbumResult = Album & { match: "strong" | "close"; reasons: string[] };
-export type AlbumDiscovery = { status: Status; results: AlbumResult[] };
+/** Songs to begin with. needsSignIn: signing in would show the person their own. */
+export type TopSongs = { source: "yours" | "starter"; songs: Song[]; needsSignIn: boolean };
 
 export type User = { name: string; picture: string | null };
 
@@ -51,14 +28,31 @@ export type ErrorCode =
 
 export type ApiError = { error: ErrorCode; message: string };
 
-export const MAX_SOUNDS = 3;
-export const MAX_RESULTS = 20;
-export const MAX_ALBUMS = 12;
+export const categories = ["genre", "vibe", "energy", "sound"] as const;
+export type Category = (typeof categories)[number];
+export type SongFilters = Record<Category, string[]>;
+export const emptyFilters = (): SongFilters => ({ genre: [], vibe: [], energy: [], sound: [] });
+export const hasFilters = (filters: SongFilters) => categories.some((c) => filters[c].length > 0);
+export const MAX_SONG_MATCHES = 10;
+export const MAX_PLAYLIST_TRACKS = 20;
+
+export type Option = {
+  id: string;
+  label: string;
+  /** Where it comes from. related: not this song, but songs related to it. */
+  evidence: "recording" | "album" | "artist" | "feature" | "related";
+  /** How well it describes the song, from 1 to 99. Missing when nothing says. */
+  match?: number;
+};
+export type SongTraits = {
+  status: Status;
+  options: Record<Category, Option[]>;
+  suggested: SongFilters;
+};
+export type SongMatch = Song & { recordingKey: string; score: number; reasons: string[] };
+export type SongDiscovery = { status: Status; results: SongMatch[] };
 
 /* Used inside lib/ only. */
-
-/** weight: 3 when the song itself has the tag, 2 for its album, 1 for its artist. */
-export type Sound = { name: string; weight: number };
 
 export type Candidate = {
   mbid: string;
@@ -70,13 +64,14 @@ export type Candidate = {
   /** Every credited artist, by name. */
   credits: string[];
   year: number | null;
-  sounds: Sound[];
+  /** Where the main artist is from, as a country or city. */
+  area?: string | null;
   listeners: number | null;
   /** Comparable only between songs from the same source. */
   similarity: number;
   /**
    * similar: played by the same listeners. own: by the original artist. partner: by someone who
-   * has recorded with them. artist: by a similar artist. fill: shares a sound.
+   * has recorded with them. artist: by a similar artist.
    */
-  source: "similar" | "own" | "partner" | "artist" | "fill";
+  source: "similar" | "own" | "partner" | "artist";
 };

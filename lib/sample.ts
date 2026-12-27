@@ -1,10 +1,11 @@
+import { cookies } from "next/headers";
 import { AppError } from "./errors";
-import type { Album, AlbumDiscovery, Discovery, Filters, Result, Song, SoundChoice, Traits } from "./types";
+import { matchTraits } from "./matching/percentages";
+import type { PoolEntry } from "./matching/rank";
+import { mapTraits, type Evidence } from "./matching/traits";
+import type { Song, User } from "./types";
 
-/**
- * Made-up responses for building the interface (USE_SAMPLE_DATA=true).
- * Each sample song or album leads to a different state.
- */
+/** Made-up responses for building the interface (USE_SAMPLE_DATA=true). Each sample song leads to a different state. */
 
 const link = (title: string, artist: string) =>
   `https://open.spotify.com/search/${encodeURIComponent(`${title} ${artist}`)}`;
@@ -44,95 +45,61 @@ const MUSIC: [title: string, artist: string, album: string, year: number][] = [
   ["I Can't Handle Change", "ROAR", "I Can't Handle Change", 2010],
 ];
 
-const SOUNDS: SoundChoice[] = [
-  { name: "dream pop", like: ["Beach House", "Cigarettes After Sex"] },
-  { name: "bedroom pop", like: ["Clairo", "The Marías"] },
-  { name: "shoegaze", like: ["Slowdive", "Alvvays"] },
-  { name: "neo-psychedelia", like: ["Crumb"] },
-  { name: "indie pop", like: ["TV Girl", "Mac DeMarco"] },
-  { name: "electronic", like: [] },
-];
-const SUGGESTED = ["dream pop", "bedroom pop"];
-
-/** Places in the results held for the original artist. */
-const SAME_ARTIST = [2, 7];
-const NEARBY: SoundChoice[] = [
-  { name: "latin indie", like: ["Daniela Spalla", "Daniel, Me Estás Matando"] },
-  { name: "latin r&b", like: ["LATIN MAFIA", "Nsqk"] },
-  { name: "reggaeton", like: ["Feid", "Rels B"] },
-  { name: "latin", like: ["Natalia Lafourcade", "Kenia Os"] },
-];
-
-function find(id: string): Song {
-  const match = SONGS.find((s) => s.id === id);
-  if (!match) throw new AppError("bad_request", "That is not a sample song.");
-  return match;
-}
+const GENRES = ["dream pop", "bedroom pop", "shoegaze", "neo-psychedelia", "indie pop", "electronic"];
 
 /** Any text returns every sample song, except "nothing", which returns none. */
 export function sampleSearch(query: string): Song[] {
   return query.trim().toLowerCase() === "nothing" ? [] : SONGS;
 }
 
-export function sampleTraits(id: string): Traits {
-  const { year } = find(id);
-  if (id === "sample-no-data") return { status: "no_data", sounds: [], suggested: [], year: null };
-  if (id === "sample-no-sounds") return { status: "limited", sounds: [], suggested: [], year };
-  if (id === "sample-gem") return { status: "limited", sounds: NEARBY, suggested: [], year };
-  return { status: "ok", sounds: SOUNDS, suggested: SUGGESTED, year };
+function sampleEvidence(genres: string[], moods: string[], energy?: number, acousticness?: number) {
+  const evidence: Evidence = {
+    tags: { recording: [
+      ...genres.map((tag, i) => ({ tag, genre_mbid: tag, count: genres.length - i })),
+      ...moods.map((tag, i) => ({ tag, count: moods.length - i })),
+    ] },
+    features: { energy, acousticness },
+  };
+  return matchTraits(mapTraits(evidence), evidence, []);
 }
 
-export function sampleDiscover(id: string, filters: Filters): Discovery {
-  const original = find(id);
-  if (id === "sample-no-data") return { status: "no_data", results: [] };
-  if (id === "sample-busy") {
-    throw new AppError("busy", "The music data service is busy. Try again in a moment.");
-  }
-  if (id === "sample-quota") {
-    throw new AppError("quota_exceeded", "Spotify's request limit has been reached. Try again later.");
-  }
+export function sampleSongTraits(id: string) {
+  if (!SONGS.some((s) => s.id === id)) throw new AppError("bad_request", "That is not a sample song.");
+  if (id === "sample-no-data" || id === "sample-no-sounds") return mapTraits({});
+  if (id === "sample-gem") return mapTraits({ tags: { artist: [{ tag: "indie pop", genre_mbid: "indie pop", count: 1 }] } });
+  if (id === "sample-close") return sampleEvidence(["bedroom pop"], [], .7);
+  return sampleEvidence(GENRES, ["dreamy","nostalgic","chill","romantic","bittersweet","vocal-led"], .27, .81);
+}
 
-  const strongCount = { "sample-close": 2, "sample-no-sounds": 0, "sample-gem": 0 }[id] ?? 9;
-  const shared = filters.sounds[0] ?? "dream pop";
-  const results = MUSIC.map(([theirTitle, theirArtist, album, year], i): Result => {
-    const same = SAME_ARTIST.includes(i);
-    const title = same ? `Another song ${SAME_ARTIST.indexOf(i) + 1}` : theirTitle;
-    const artist = same ? original.artist : theirArtist;
-    const strong = i < strongCount;
-    const gem = id === "sample-gem";
-    const reasons = strong ? [`Shares ${shared}`] : gem && filters.sounds[0] ? [`Matches ${shared}`] : [];
-    if (strong && filters.era === "same") reasons.push("Same era");
-    if (strong && filters.reach === "deeper") reasons.push("Deeper cut");
-    reasons.push(same ? "Same artist" : gem ? "From a similar artist" : "Played by the same listeners");
+export function samplePool(id: string): PoolEntry[] {
+  if (id === "sample-busy") throw new AppError("busy", "The sample provider is busy. Try another song.");
+  if (id === "sample-quota") throw new AppError("quota_exceeded", "The sample provider has reached its limit.");
+  const styles = [
+    ["dream pop", "shoegaze"], ["dream pop", "indie pop"], ["indie pop", "dream pop"],
+    ["bedroom pop"], ["indie pop", "bedroom pop"], ["neo-psychedelia","electronic"],
+    ["bedroom pop"], ["indie pop", "dream pop"], ["bedroom pop", "indie pop"],
+    ["dream pop"], ["neo-psychedelia", "dream pop"], ["indie pop"],
+  ];
+  const moods = ["dreamy", "romantic", "nostalgic", "chill", "bittersweet", "dreamy"];
+  return MUSIC.map(([title, artist, album, year], i) => {
+    const key = "sample-result-" + (i+1);
+    const tags = [moods[i % moods.length], ...(i % 3 ? ["vocal-led"] : [])];
     return {
-      id: `sample-result-${i + 1}`,
-      title,
-      artist,
-      album,
-      cover: null,
-      year,
-      spotifyUrl: link(title, artist),
-      match: strong ? "strong" : "close",
-      reasons,
+      song: { ...song(key, title, artist), album, year }, recordingKey: key, artist, position: i,
+      traits: sampleEvidence(styles[i], tags, [.31,.24,.53,.71][i % 4], i % 3 === 1 ? .86 : .25),
     };
   });
-  return { status: strongCount < 5 ? "limited" : "ok", results };
 }
 
-const SONG_COUNTS = [9, 10, 14, 11, 12, 8];
+/** A pretend sign-in, so signed-in and signed-out screens can be built. */
+const SIGNED_IN = "sample_signed_in";
 
-/** The sample songs again, as albums. Each one leads to the same state. */
-export function sampleAlbumSearch(query: string): Album[] {
-  return sampleSearch(query).map(({ album: _album, ...rest }, i) => ({ ...rest, songCount: SONG_COUNTS[i % SONG_COUNTS.length] }));
+export async function sampleUser(): Promise<User | null> {
+  return (await cookies()).has(SIGNED_IN) ? { name: "Sample listener", picture: null } : null;
 }
 
-export function sampleAlbumDiscover(id: string, filters: Filters): AlbumDiscovery {
-  const { status, results } = sampleDiscover(id, filters);
-  return {
-    status,
-    results: results.map(({ album, ...rest }, i) => {
-      const title = SAME_ARTIST.includes(i) ? `Another album ${SAME_ARTIST.indexOf(i) + 1}` : album;
-      return { ...rest, title, spotifyUrl: link(title, rest.artist), songCount: SONG_COUNTS[i % SONG_COUNTS.length] };
-    }),
-  };
+export async function setSampleUser(signedIn: boolean): Promise<void> {
+  const jar = await cookies();
+  if (signedIn) jar.set(SIGNED_IN, "1", { httpOnly: true, sameSite: "lax", path: "/" });
+  else jar.delete(SIGNED_IN);
 }

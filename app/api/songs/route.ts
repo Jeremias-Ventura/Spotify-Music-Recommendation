@@ -1,7 +1,7 @@
 import { AppError } from "@/lib/errors";
 import { respond, usingSamples } from "@/lib/respond";
 import { sampleSearch } from "@/lib/sample";
-import { searchSongs } from "@/lib/spotify";
+import { searchSongs } from "@/lib/services/spotify";
 
 export function GET(request: Request) {
   return respond(async () => {

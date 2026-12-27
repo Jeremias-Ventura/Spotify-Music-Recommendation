@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { resetHttp } from "@/lib/http";
-import { getArtistGenres, resetSpotify } from "@/lib/spotify";
+import { resetHttp } from "@/lib/services/http";
+import { getArtistGenres, getTracks, resetSpotify } from "@/lib/services/spotify";
 
 let calls: string[];
 let reply: (ids: string[]) => Response;
 
-const artist = (id: string) => ({ id, name: id, genres: [`${id} sound`], popularity: 40 });
+const artist = (id: string) => ({ id, name: id, genres: [`${id} sound`] });
 
 beforeEach(() => {
   resetHttp();
@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 it("asks once for several artists, then remembers them", async () => {
-  expect((await getArtistGenres(["a", "b", "a"])).get("a")).toEqual({ genres: ["a sound"], popularity: 40 });
+  expect((await getArtistGenres(["a", "b", "a"])).get("a")).toEqual(["a sound"]);
   await getArtistGenres(["b"]);
   expect(calls).toHaveLength(1);
   expect([...(await getArtistGenres(["a", "c"])).keys()]).toEqual(["a", "c"]);
@@ -48,7 +48,7 @@ it("never asks for more than 50", async () => {
 
 it("copes when Spotify no longer lists genres", async () => {
   reply = (ids) => Response.json({ artists: [...ids.map((id) => ({ id, name: id })), null] });
-  expect((await getArtistGenres(["a"])).get("a")).toEqual({ genres: [], popularity: 0 });
+  expect((await getArtistGenres(["a"])).get("a")).toEqual([]);
 });
 
 it.each([403, 503])("returns what it already knows when Spotify answers %i", async (status) => {
@@ -58,4 +58,13 @@ it.each([403, 503])("returns what it already knows when Spotify answers %i", asy
   expect([...found.keys()]).toEqual(["a"]);
   reply = (ids) => Response.json({ artists: ids.map(artist) });
   expect((await getArtistGenres(["b"])).has("b")).toBe(true);
+});
+
+it("asks for more than 50 songs in batches, and keeps what it can when one fails", async () => {
+  const song = (id: string) => ({ id, name: id, artists: [{ id: "x", name: "X" }], album: { name: "B" } });
+  reply = (ids) => (ids.includes("t60") ? new Response("{}", { status: 400 }) : Response.json({ tracks: ids.map(song) }));
+  const found = await getTracks(Array.from({ length: 120 }, (_, i) => `t${i}`));
+  expect(calls).toHaveLength(3);
+  expect(found.size).toBe(70);
+  await expect(getTracks(["t60"])).rejects.toThrow();
 });
